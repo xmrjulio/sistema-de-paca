@@ -40,6 +40,7 @@
   function salePayments(saleId){return payments().filter(p=>p.saleId===saleId);}
   function paidAmount(saleId){return salePayments(saleId).reduce((a,p)=>a+Number(p.amount||0),0);}
   function totalSale(sale){return (sale.items||[]).reduce((a,i)=>a+Number(i.quantity||0)*Number(i.price||0),0);}
+  function soldAmount(sale){return Math.max(0,totalSale(sale)-Number(sale.forgiven||0));}
   function balance(sale){return Math.max(0,totalSale(sale)-paidAmount(sale.id)-Number(sale.forgiven||0));}
   function saleStatus(sale){const b=balance(sale),p=paidAmount(sale.id);return b<=0.009?(Number(sale.forgiven||0)>0?"Cerrada":"Pagado"):p>0?"Abono parcial":"Pendiente";}
   function badge(status){const c=status==="Pagado"?"badge-paid":status==="Cerrada"?"badge-closed":status==="Abono parcial"?"badge-partial":"badge-pending";return `<span class="badge ${c}">${escapeHTML(status)}</span>`;}
@@ -49,7 +50,7 @@
     for(const s of sales()){
       const name=customerName(s.client);const key=name.toLocaleLowerCase("es");
       if(!map.has(key))map.set(key,{name,orders:0,sold:0,received:0,owed:0});
-      const x=map.get(key);x.orders++;x.sold+=totalSale(s);x.received+=paidAmount(s.id);x.owed+=balance(s);
+      const x=map.get(key);x.orders++;x.sold+=soldAmount(s);x.received+=paidAmount(s.id);x.owed+=balance(s);
     }
     return [...map.values()].sort((a,b)=>a.name.localeCompare(b.name,"es"));
   }
@@ -102,7 +103,7 @@
     toast("Venta guardada correctamente.");showView("dashboard");
   }
   function renderDashboard(){
-    const all=sales(),todaySales=all.filter(s=>s.date===today()),collected=payments().reduce((a,p)=>a+Number(p.amount||0),0),owed=all.reduce((a,s)=>a+balance(s),0),todayTotal=todaySales.reduce((a,s)=>a+totalSale(s),0);
+    const all=sales(),todaySales=all.filter(s=>s.date===today()),collected=payments().reduce((a,p)=>a+Number(p.amount||0),0),owed=all.reduce((a,s)=>a+balance(s),0),todayTotal=todaySales.reduce((a,s)=>a+soldAmount(s),0);
     $("#statCollected").textContent=money(collected);$("#statPending").textContent=money(owed);$("#statToday").textContent=money(todayTotal);$("#statSales").textContent=all.length;
     const recent=[...all].sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||"")).slice(0,6);
     $("#recentSales").innerHTML=recent.length?table(["Cliente","Fecha","Total","Estado"],recent.map(s=>[`<span class="td-main">${escapeHTML(s.client)}</span><span class="td-sub">${(s.items||[]).length} tipo(s) de prenda</span>`,fmtDate(s.date),`<span class="amount">${money(totalSale(s))}</span>`,badge(saleStatus(s))])):empty("Todavía no hay ventas registradas.");
@@ -142,7 +143,7 @@
     $$("[data-client]").forEach(b=>b.onclick=()=>showClientDetail(b.dataset.client));
   }
   function showClientDetail(name){
-    const ss=sales().filter(s=>s.client.toLocaleLowerCase("es")===name.toLocaleLowerCase("es"));const sold=ss.reduce((a,s)=>a+totalSale(s),0),received=ss.reduce((a,s)=>a+paidAmount(s.id),0),owed=ss.reduce((a,s)=>a+balance(s),0),box=$("#clientDetail");
+    const ss=sales().filter(s=>s.client.toLocaleLowerCase("es")===name.toLocaleLowerCase("es"));const sold=ss.reduce((a,s)=>a+soldAmount(s),0),received=ss.reduce((a,s)=>a+paidAmount(s.id),0),owed=ss.reduce((a,s)=>a+balance(s),0),box=$("#clientDetail");
     box.classList.remove("hidden");box.innerHTML=`<div class="client-detail-head"><div><h3>${escapeHTML(name)}</h3><p class="muted">Historial de compras y pagos</p></div><button class="action-btn" id="closeClientDetail">Cerrar</button></div><div class="detail-summary"><div class="detail-pill">Compras<strong>${money(sold)}</strong></div><div class="detail-pill">Pagado<strong>${money(received)}</strong></div><div class="detail-pill">Debe<strong class="${owed>.009?"text-debt":""}">${money(owed)}</strong></div></div>${table(["Fecha","Productos","Total","Abonado","Saldo","Estado",""],ss.map(s=>[fmtDate(s.date),(s.items||[]).map(i=>`${escapeHTML(i.category)} × ${i.quantity}`).join(", "),money(totalSale(s)),money(paidAmount(s.id)),money(balance(s)),badge(saleStatus(s)),saleActions(s)]))}`;
     $("#closeClientDetail").onclick=()=>box.classList.add("hidden");bindSaleActions();box.scrollIntoView({behavior:"smooth",block:"start"});
   }
@@ -152,9 +153,9 @@
     alert(detail);
   }
   function renderReports(){
-    const from=$("#reportFrom").value,to=$("#reportTo").value,ss=sales().filter(s=>(!from||s.date>=from)&&(!to||s.date<=to)),saleTotal=ss.reduce((a,s)=>a+totalSale(s),0),paymentList=payments().filter(p=>(!from||p.date>=from)&&(!to||p.date<=to)),collected=paymentList.reduce((a,p)=>a+Number(p.amount),0),owed=sales().reduce((a,s)=>a+balance(s),0);
+    const from=$("#reportFrom").value,to=$("#reportTo").value,ss=sales().filter(s=>(!from||s.date>=from)&&(!to||s.date<=to)),saleTotal=ss.reduce((a,s)=>a+soldAmount(s),0),paymentList=payments().filter(p=>(!from||p.date>=from)&&(!to||p.date<=to)),collected=paymentList.reduce((a,p)=>a+Number(p.amount),0),owed=sales().reduce((a,s)=>a+balance(s),0);
     $("#reportSales").textContent=money(saleTotal);$("#reportCollected").textContent=money(collected);$("#reportPending").textContent=money(owed);
-    const days=new Map();ss.forEach(s=>{const d=s.date;if(!days.has(d))days.set(d,{date:d,sales:0,amount:0});const x=days.get(d);x.sales++;x.amount+=totalSale(s);});
+    const days=new Map();ss.forEach(s=>{const d=s.date;if(!days.has(d))days.set(d,{date:d,sales:0,amount:0});const x=days.get(d);x.sales++;x.amount+=soldAmount(s);});
     $("#dailyReport").innerHTML=days.size?table(["Día","Ventas","Total vendido"],[...days.values()].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>[fmtDate(x.date),x.sales,`<span class="amount">${money(x.amount)}</span>`])):empty("No hay ventas en este período.");
     const clients=customerTotals().filter(c=>c.sold>0);
     $("#personReport").innerHTML=clients.length?table(["Cliente","Ventas","Total comprado","Dinero recibido","Pendiente"],clients.map(c=>[escapeHTML(c.name),c.orders,money(c.sold),money(c.received),c.owed>.009?`<span class="amount text-debt">${money(c.owed)}</span>`:money(c.owed)])):empty("Todavía no hay clientes registrados.");
