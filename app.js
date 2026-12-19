@@ -124,8 +124,8 @@
   async function saveInventory(e){e.preventDefault();const id=$("#inventoryId").value||uid(),data={id,name:$("#inventoryName").value.trim(),category:$("#inventoryCategory").value,quantity:Number($("#inventoryQuantity").value),price:Number($("#inventoryPrice").value)||0,cost:Number($("#inventoryCost").value)||0};if(!data.name||!data.category||!Number.isInteger(data.quantity)||data.quantity<0){toast("Completa correctamente los datos del inventario.");return;}await putRecord({id,type:"inventory",data});$("#inventoryForm").reset();$("#inventoryId").value="";$("#inventoryForm").classList.add("hidden");renderAll();toast("Inventario guardado.");}
   function openPayment(saleId){const s=sales().find(x=>x.id===saleId);if(!s)return;$("#paymentSaleId").value=saleId;$("#paymentTitle").textContent=`Pago de ${s.client}`;$("#paymentSubtitle").textContent=`Total ${money(totalSale(s))} · Abonado ${money(paidAmount(s.id))} · Debe ${money(balance(s))}`;$("#paymentAmount").value=balance(s);$("#paymentAmount").max=balance(s);$("#paymentDate").value=today();$("#paymentNote").value="";$("#paymentModal").classList.remove("hidden");}
   async function savePayment(e){e.preventDefault();const saleId=$("#paymentSaleId").value,s=sales().find(x=>x.id===saleId),amount=Number($("#paymentAmount").value);if(!s||!amount||amount<=0||amount>balance(s)+.009){toast("El monto debe ser mayor que cero y no superar la deuda.");return;}await putRecord({id:uid(),type:"payment",data:{saleId,amount,date:$("#paymentDate").value||today(),note:$("#paymentNote").value.trim(),createdAt:new Date().toISOString()}});$("#paymentModal").classList.add("hidden");renderAll();toast(balance(s)<=amount+.009?"Pago registrado. La venta quedó pagada.":"Abono registrado correctamente.");}
-  function saleActions(s){return `<button class="action-btn primary" data-detail-sale="${s.id}">Ver detalle</button>${balance(s)>.009?`<button class="action-btn" data-pay-sale="${s.id}">Registrar abono</button><button class="action-btn warn" data-close-sale="${s.id}">Cerrar deuda</button>`:""}`;}
-  function bindSaleActions(){ $$("[data-pay-sale]").forEach(b=>b.onclick=()=>openPayment(b.dataset.paySale));$$("[data-detail-sale]").forEach(b=>b.onclick=()=>showSaleDetail(b.dataset.detailSale));$$("[data-close-sale]").forEach(b=>b.onclick=()=>closeDebt(b.dataset.closeSale));}
+  function saleActions(s){return `<button class="action-btn primary" data-detail-sale="${s.id}">Ver detalle</button>${balance(s)>.009?`<button class="action-btn" data-pay-sale="${s.id}">Registrar abono</button><button class="action-btn warn" data-close-sale="${s.id}">Cerrar deuda</button>`:""}<button class="action-btn danger" data-delete-sale="${s.id}">Eliminar</button>`;}
+  function bindSaleActions(){ $$("[data-pay-sale]").forEach(b=>b.onclick=()=>openPayment(b.dataset.paySale));$$("[data-detail-sale]").forEach(b=>b.onclick=()=>showSaleDetail(b.dataset.detailSale));$$("[data-close-sale]").forEach(b=>b.onclick=()=>closeDebt(b.dataset.closeSale));$$("[data-delete-sale]").forEach(b=>b.onclick=()=>deleteSale(b.dataset.deleteSale));}
   function renderDebts(){
     const q=$("#debtSearch").value.toLocaleLowerCase("es"),list=sales().filter(s=>balance(s)>.009&&s.client.toLocaleLowerCase("es").includes(q)).sort((a,b)=>b.date.localeCompare(a.date));
     $("#debtTotal").textContent=`${money(list.reduce((a,s)=>a+balance(s),0))} pendiente en resultados`;
@@ -193,6 +193,16 @@
     e.preventDefault();const v=Number($("#startMoney").value);
     if(!Number.isFinite(v)||v<0){toast("Escribe un monto válido.");return;}
     await putRecord({id:"settings-main",type:"settings",data:{id:"settings-main",initialMoney:v}});renderAll();toast("Dinero inicial guardado.");
+  }
+  async function deleteSale(saleId){
+    const r=rec(saleId),s=r?.data;if(!s)return;
+    const pays=state.records.filter(x=>x.type==="payment"&&x.data.saleId===saleId);
+    const linked=(s.items||[]).filter(i=>i.inventoryId&&rec(i.inventoryId));
+    if(!confirm(`¿Eliminar la venta de ${s.client} por ${money(totalSale(s))}?\n\nSe borrarán también sus pagos (${money(paidAmount(saleId))}). Ese dinero se restará de lo cobrado, del dinero disponible y de las ventas.${linked.length?"\nLas prendas vinculadas al inventario volverán a sus existencias.":""}\n\nEsta acción no se puede deshacer.`))return;
+    for(const it of linked){const ir=rec(it.inventoryId);await putRecord({...ir,data:{...ir.data,quantity:Number(ir.data.quantity||0)+Number(it.quantity||0)}});}
+    for(const p of pays){await removeRecord(p.id);await removeRemote(p.id);}
+    await removeRecord(saleId);await removeRemote(saleId);
+    $("#clientDetail").classList.add("hidden");renderAll();toast("Venta eliminada. El dinero fue restado.");
   }
   async function closeDebt(saleId){
     const r=rec(saleId),s=r?.data;if(!s)return;const b=balance(s);if(b<=.009)return;
