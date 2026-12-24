@@ -10,6 +10,9 @@
   <link rel="stylesheet" href="styles.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+  <script defer src="informe.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -28,6 +31,7 @@
         <button class="nav-link" data-view="expenses"><span class="nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l6 6 4-4 8 8"/><path d="M15 17h6v-6"/></svg></span> Gastos</button>
         <button class="nav-link" data-view="clients"><span class="nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></span> Clientes</button>
         <button class="nav-link" data-view="reports"><span class="nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M8 16v-4M13 16V8M18 16v-6"/></svg></span> Reportes</button>
+        <button class="nav-link" data-view="periods"><span class="nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg></span> Períodos</button>
         <button class="nav-link" data-view="settings"><span class="nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg></span> Configuración</button>
       </nav>
       <div class="sidebar-bottom">
@@ -48,6 +52,7 @@
 
       <section class="view active" id="view-dashboard">
         <div class="welcome-row"><div><h2>Resumen de tu negocio</h2><p>Esto es lo que está pasando con tus ventas y cobros.</p></div><button class="btn btn-secondary" id="exportQuick">⇩ Copia de seguridad</button></div>
+        <div class="period-banner"><span id="periodBannerText"></span><button class="text-btn" data-go="periods">Entregar dinero y cerrar período →</button></div>
         <div class="stats-grid report-stats cash-row">
           <article class="stat-card"><div class="stat-top"><span>Dinero inicial</span><span class="stat-icon blue">$</span></div><strong id="statStart">RD$ 0.00</strong><small>Con lo que empezó el negocio</small></article>
           <article class="stat-card"><div class="stat-top"><span>Gastos y pérdidas</span><span class="stat-icon red">↘</span></div><strong id="statExpenses" class="text-debt">RD$ 0.00</strong><small>Se restan del dinero disponible</small></article>
@@ -129,13 +134,29 @@
           <h3>Registrar gasto o pérdida</h3>
           <div class="form-grid two">
             <label>Concepto<input id="expenseConcept" placeholder="Ej. Bombillo para el local" required></label>
-            <label>Tipo<select id="expenseKind"><option>Gasto</option><option>Pérdida</option></select></label>
+            <label>Tipo<select id="expenseKind"><option>Gasto</option><option>Pérdida</option><option>Pago</option></select></label>
             <label>Monto (RD$)<input id="expenseAmount" type="number" min="0.01" step="0.01" placeholder="0.00" required></label>
             <label>Fecha<input id="expenseDate" type="date" required></label>
           </div>
           <div class="form-footer"><button class="btn btn-primary" type="submit">Guardar y restar del dinero</button></div>
         </form>
         <article class="panel"><div class="toolbar"><input id="expenseSearch" class="search-input" placeholder="⌕ Buscar gasto..."><strong id="expenseTotal" class="amount-warning text-debt">RD$ 0.00 en gastos y pérdidas</strong></div><div id="expensesTable" class="table-wrap"></div></article>
+      </section>
+
+      <section class="view" id="view-periods">
+        <div class="section-intro"><div><h2>Períodos y entregas</h2><p>Cuando entregues el dinero, cierra el período: se crea el informe en PDF y empieza uno nuevo en cero. No se borra nada.</p></div></div>
+        <article class="panel">
+          <div class="panel-heading"><div><h3 id="periodNumber">Período #1</h3><p id="periodSince"></p></div></div>
+          <div class="stats-grid">
+            <article class="stat-card"><div class="stat-top"><span>Dinero inicial</span></div><strong id="pdInitial">RD$ 0.00</strong></article>
+            <article class="stat-card"><div class="stat-top"><span>Dinero cobrado</span></div><strong id="pdCollected">RD$ 0.00</strong></article>
+            <article class="stat-card"><div class="stat-top"><span>Gastos y pagos</span></div><strong id="pdExpenses" class="text-debt">RD$ 0.00</strong></article>
+            <article class="stat-card dark"><div class="stat-top"><span>Dinero a entregar</span></div><strong id="pdAvailable">RD$ 0.00</strong></article>
+          </div>
+          <p class="muted" id="pdExtra"></p>
+          <div class="form-footer"><button class="btn btn-secondary" id="previewPeriodBtn">⇩ Descargar informe actual (sin cerrar)</button><button class="btn btn-dark" id="closePeriodBtn">Entregar dinero y cerrar período</button></div>
+        </article>
+        <article class="panel"><div class="panel-heading"><div><h3>Períodos cerrados</h3><p>Descarga el informe en PDF de cualquier cierre anterior.</p></div></div><div id="periodsTable" class="table-wrap"></div></article>
       </section>
 
       <section class="view" id="view-clients">
