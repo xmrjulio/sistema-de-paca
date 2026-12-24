@@ -47,3 +47,11 @@
 .action-btn.danger{background:#fff;border-color:#f3c9c9;color:#c13b3b}
 .action-btn.danger:hover{background:#fdecec;border-color:#eba9a9}
 @media(max-width:760px){.action-btn{min-height:36px;padding:0 13px}.row-actions{min-width:230px}}
+
+/* ===== Períodos ===== */
+.nav-link[data-view="periods"] .nav-ico{color:#f472b6}
+.btn-dark{background:#0a0a0a;color:#fff}
+.btn-dark:hover{background:#262626}
+.period-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#0a0a0a;color:#fff;border-radius:12px;padding:12px 16px;margin-bottom:15px;font-size:12px}
+.period-banner .text-btn{color:#8da5ff}
+#view-periods .panel>.muted{margin:4px 0 0}
