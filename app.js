@@ -45,9 +45,9 @@
   function saleStatus(sale){const b=balance(sale),p=paidAmount(sale.id);return b<=0.009?(Number(sale.forgiven||0)>0?"Cerrada":"Pagado"):p>0?"Abono parcial":"Pendiente";}
   function badge(status){const c=status==="Pagado"?"badge-paid":status==="Cerrada"?"badge-closed":status==="Abono parcial"?"badge-partial":"badge-pending";return `<span class="badge ${c}">${escapeHTML(status)}</span>`;}
   function customerName(name){return String(name||"").trim();}
-  function customerTotals(){
+  function customerTotals(list=sales()){
     const map=new Map();
-    for(const s of sales()){
+    for(const s of list){
       const name=customerName(s.client);const key=name.toLocaleLowerCase("es");
       if(!map.has(key))map.set(key,{name,orders:0,sold:0,received:0,owed:0});
       const x=map.get(key);x.orders++;x.sold+=soldAmount(s);x.received+=paidAmount(s.id);x.owed+=balance(s);
@@ -58,7 +58,7 @@
     state.activeView=view;
     $$(".view").forEach(v=>v.classList.toggle("active",v.id===`view-${view}`));
     $$(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.view===view));
-    const labels={dashboard:["RESUMEN DEL NEGOCIO","Panel principal"],sales:["REGISTRO DE OPERACIONES","Registrar venta"],inventory:["CONTROL DE PRENDAS","Inventario"],debts:["CUENTAS POR COBRAR","Deudas pendientes"],paid:["VENTAS COMPLETADAS","Pagados"],clients:["DIRECTORIO","Clientes"],reports:["ANÁLISIS DEL NEGOCIO","Reportes"],settings:["PREFERENCIAS","Configuración"],expenses:["CONTROL DEL DINERO","Gastos y pérdidas"]};
+    const labels={dashboard:["RESUMEN DEL NEGOCIO","Panel principal"],sales:["REGISTRO DE OPERACIONES","Registrar venta"],inventory:["CONTROL DE PRENDAS","Inventario"],debts:["CUENTAS POR COBRAR","Deudas pendientes"],paid:["VENTAS COMPLETADAS","Pagados"],clients:["DIRECTORIO","Clientes"],reports:["ANÁLISIS DEL NEGOCIO","Reportes"],settings:["PREFERENCIAS","Configuración"],expenses:["CONTROL DEL DINERO","Gastos y pérdidas"],periods:["CIERRES Y ENTREGAS","Períodos"]};
     $("#topEyebrow").textContent=labels[view][0];$("#pageTitle").textContent=labels[view][1];$("#sidebar").classList.remove("open");
     renderAll();
   }
@@ -103,11 +103,11 @@
     toast("Venta guardada correctamente.");showView("dashboard");
   }
   function renderDashboard(){
-    const all=sales(),todaySales=all.filter(s=>s.date===today()),collected=payments().reduce((a,p)=>a+Number(p.amount||0),0),owed=all.reduce((a,s)=>a+balance(s),0),todayTotal=todaySales.reduce((a,s)=>a+soldAmount(s),0);
+    const all=curSales(),todaySales=all.filter(s=>s.date===today()),collected=curPayments().reduce((a,p)=>a+Number(p.amount||0),0),owed=all.reduce((a,s)=>a+balance(s),0),todayTotal=todaySales.reduce((a,s)=>a+soldAmount(s),0);
     $("#statCollected").textContent=money(collected);$("#statPending").textContent=money(owed);$("#statToday").textContent=money(todayTotal);$("#statSales").textContent=all.length;
     const recent=[...all].sort((a,b)=>(b.createdAt||"").localeCompare(a.createdAt||"")).slice(0,6);
     $("#recentSales").innerHTML=recent.length?table(["Cliente","Fecha","Total","Estado"],recent.map(s=>[`<span class="td-main">${escapeHTML(s.client)}</span><span class="td-sub">${(s.items||[]).length} tipo(s) de prenda</span>`,fmtDate(s.date),`<span class="amount">${money(totalSale(s))}</span>`,badge(saleStatus(s))])):empty("Todavía no hay ventas registradas.");
-    const debtors=customerTotals().filter(c=>c.owed>0.009).slice(0,6);
+    const debtors=customerTotals(curSales()).filter(c=>c.owed>0.009).slice(0,6);
     $("#debtPreview").innerHTML=debtors.length?debtors.map(c=>`<div class="person-row"><div><strong>${escapeHTML(c.name)}</strong><small>${c.orders} venta(s) · Ha pagado ${money(c.received)}</small></div><b>${money(c.owed)}</b></div>`).join(""):empty("No hay clientes con deudas pendientes.");
   }
   function table(headers,rows){return `<table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(v=>`<td>${v??""}</td>`).join("")}</tr>`).join("")}</tbody></table>`;}
@@ -136,7 +136,7 @@
   function renderDebts(){
     const q=$("#debtSearch").value.toLocaleLowerCase("es"),list=sales().filter(s=>balance(s)>.009&&s.client.toLocaleLowerCase("es").includes(q)).sort((a,b)=>b.date.localeCompare(a.date));
     $("#debtTotal").textContent=`${money(list.reduce((a,s)=>a+balance(s),0))} pendiente en resultados`;
-    $("#debtsTable").innerHTML=list.length?table(["Cliente","Fecha venta","Descripción / productos","Total","Abonado","Debe","Acciones"],list.map(s=>[`<span class="td-main">${escapeHTML(s.client)}</span>`,fmtDate(s.date),`${(s.items||[]).map(i=>`${escapeHTML(i.category)} × ${i.quantity}`).join(", ")}`,money(totalSale(s)),money(paidAmount(s.id)),`<span class="amount text-debt">${money(balance(s))}</span>`,saleActions(s)])):empty("No se encontraron deudas pendientes.");
+    $("#debtsTable").innerHTML=list.length?table(["Cliente","Fecha venta","Descripción / productos","Total","Abonado","Debe","Acciones"],list.map(s=>[`<span class="td-main">${escapeHTML(s.client)}</span>${periodStart()&&!inPeriod(s.createdAt)?`<span class="td-sub">Período anterior</span>`:""}`,fmtDate(s.date),`${(s.items||[]).map(i=>`${escapeHTML(i.category)} × ${i.quantity}`).join(", ")}`,money(totalSale(s)),money(paidAmount(s.id)),`<span class="amount text-debt">${money(balance(s))}</span>`,saleActions(s)])):empty("No se encontraron deudas pendientes.");
     bindSaleActions();
   }
   function renderPaid(){
@@ -168,8 +168,8 @@
     $("#personReport").innerHTML=clients.length?table(["Cliente","Ventas","Total comprado","Dinero recibido","Pendiente"],clients.map(c=>[escapeHTML(c.name),c.orders,money(c.sold),money(c.received),c.owed>.009?`<span class="amount text-debt">${money(c.owed)}</span>`:money(c.owed)])):empty("Todavía no hay clientes registrados.");
   }
   const startMoney=()=>Number(rec("settings-main")?.data?.initialMoney)||0;
-  const totalExpenses=()=>expenses().reduce((a,x)=>a+Number(x.amount||0),0);
-  const availableMoney=()=>startMoney()+payments().reduce((a,p)=>a+Number(p.amount||0),0)-totalExpenses();
+  const totalExpenses=()=>curExpenses().reduce((a,x)=>a+Number(x.amount||0),0);
+  const availableMoney=()=>startMoney()+curPayments().reduce((a,p)=>a+Number(p.amount||0),0)-totalExpenses();
   async function removeRemote(id){
     if(!state.supabase||!state.session)return;
     try{const r=await state.supabase.from("business_records").delete().eq("user_id",state.session.user.id).eq("id",id);if(r.error)console.error(r.error);}catch(e){console.error(e);}
@@ -180,10 +180,64 @@
     $("#statAvailable").closest(".stat-card").classList.toggle("negative",avail<0);
     $("#expAvailable").textContent=money(avail);$("#expAvailable").classList.toggle("text-debt",avail<0);
     if(document.activeElement!==$("#startMoney"))$("#startMoney").value=start;
-    const q=$("#expenseSearch").value.toLocaleLowerCase("es"),list=expenses().filter(x=>`${x.concept} ${x.kind}`.toLocaleLowerCase("es").includes(q)).sort((a,b)=>b.date.localeCompare(a.date)||(b.createdAt||"").localeCompare(a.createdAt||""));
+    const q=$("#expenseSearch").value.toLocaleLowerCase("es"),list=curExpenses().filter(x=>`${x.concept} ${x.kind}`.toLocaleLowerCase("es").includes(q)).sort((a,b)=>b.date.localeCompare(a.date)||(b.createdAt||"").localeCompare(a.createdAt||""));
     $("#expenseTotal").textContent=`${money(list.reduce((a,x)=>a+Number(x.amount||0),0))} en gastos y pérdidas`;
     $("#expensesTable").innerHTML=list.length?table(["Fecha","Concepto","Tipo","Monto",""],list.map(x=>[fmtDate(x.date),`<span class="td-main">${escapeHTML(x.concept)}</span>`,escapeHTML(x.kind),`<span class="amount text-debt">− ${money(x.amount)}</span>`,`<button class="action-btn danger" data-delete-exp="${x.id}">Eliminar</button>`])):empty("Todavía no has registrado gastos ni pérdidas.");
     $$("[data-delete-exp]").forEach(b=>b.onclick=()=>deleteExpense(b.dataset.deleteExp));
+  }
+  const settings=()=>rec("settings-main")?.data||{};
+  const periodStart=()=>settings().periodStart||"";
+  const closedPeriods=()=>settings().periods||[];
+  const inPeriod=ts=>!periodStart()||(!!ts&&ts>=periodStart());
+  const curSales=()=>sales().filter(s=>inPeriod(s.createdAt));
+  const curPayments=()=>payments().filter(p=>inPeriod(p.createdAt));
+  const curExpenses=()=>expenses().filter(x=>inPeriod(x.createdAt));
+  const fmtStamp=iso=>iso?new Date(iso).toLocaleString("es-DO",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"}):"—";
+  async function saveSettings(patch){
+    const cur=rec("settings-main");
+    await putRecord({id:"settings-main",type:"settings",data:{...(cur?.data||{}),id:"settings-main",...patch}});
+  }
+  function buildReport(){
+    const all=sales(),cs=curSales(),ps=curPayments(),ex=curExpenses(),init=startMoney();
+    const collected=ps.reduce((a,p)=>a+Number(p.amount||0),0),spent=ex.reduce((a,x)=>a+Number(x.amount||0),0);
+    let start=periodStart();
+    if(!start)start=[...all,...payments(),...expenses()].map(x=>x.createdAt).filter(Boolean).sort()[0]||"";
+    const find=id=>all.find(s=>s.id===id);
+    const open=all.filter(s=>balance(s)>.009);
+    return {
+      number:closedPeriods().length+1,start,end:"",initialMoney:init,collected,expensesTotal:spent,available:init+collected-spent,
+      salesCount:cs.length,soldTotal:cs.reduce((a,s)=>a+soldAmount(s),0),pendingPeriod:cs.reduce((a,s)=>a+balance(s),0),
+      sales:[...cs].sort((a,b)=>a.date.localeCompare(b.date)).map(s=>({date:s.date,client:s.client,sold:soldAmount(s),paid:paidAmount(s.id),balance:balance(s),status:saleStatus(s)})),
+      payments:[...ps].sort((a,b)=>a.date.localeCompare(b.date)).map(p=>({date:p.date,client:find(p.saleId)?.client||"—",amount:Number(p.amount||0),note:p.note||"",prev:!!periodStart()&&!!find(p.saleId)&&!inPeriod(find(p.saleId).createdAt)})),
+      expenses:[...ex].sort((a,b)=>a.date.localeCompare(b.date)).map(x=>({date:x.date,concept:x.concept,kind:x.kind,amount:Number(x.amount||0)})),
+      openDebts:[...open].sort((a,b)=>a.date.localeCompare(b.date)).map(s=>({client:s.client,date:s.date,total:totalSale(s),paid:paidAmount(s.id),balance:balance(s),prev:!!periodStart()&&!inPeriod(s.createdAt)})),
+      openDebtsTotal:open.reduce((a,s)=>a+balance(s),0)
+    };
+  }
+  function downloadReport(rep){
+    try{if(!window.PeriodPDF||!window.jspdf)throw new Error("PDF no disponible");window.PeriodPDF.download(rep);return true;}
+    catch(e){console.error(e);toast("No se pudo crear el PDF. Revisa tu conexión a Internet y vuelve a intentar.");return false;}
+  }
+  async function closePeriod(){
+    const rep=buildReport();
+    if(!rep.salesCount&&!rep.payments.length&&!rep.expenses.length&&!rep.initialMoney){toast("Todavía no hay movimientos en este período para cerrar.");return;}
+    if(!confirm(`Cerrar el período #${rep.number}\n\nDinero a entregar: ${money(rep.available)}\n(Inicial ${money(rep.initialMoney)} + cobrado ${money(rep.collected)} − gastos ${money(rep.expensesTotal)})\n\nSe descargará el informe en PDF y empezará un período nuevo en cero. No se borra nada del período anterior.\n\n¿Continuar?`))return;
+    rep.end=new Date().toISOString();
+    await saveSettings({periods:[...closedPeriods(),rep],periodStart:rep.end,initialMoney:0});
+    renderAll();
+    if(downloadReport(rep))toast(`Período #${rep.number} cerrado. Empezó el período #${rep.number+1}.`);
+    else toast(`Período #${rep.number} cerrado. Descarga el PDF desde Períodos cuando tengas Internet.`);
+  }
+  function renderPeriods(){
+    const cur=buildReport(),done=closedPeriods();
+    $("#periodNumber").textContent=`Período #${cur.number} (actual)`;
+    $("#periodSince").textContent=cur.start?`Desde ${fmtStamp(cur.start)}`:"Desde el inicio del sistema";
+    $("#periodBannerText").innerHTML=`<strong>Período #${cur.number}</strong> · ${cur.start?`desde ${fmtStamp(cur.start)}`:"desde el inicio"}`;
+    $("#pdInitial").textContent=money(cur.initialMoney);$("#pdCollected").textContent=money(cur.collected);$("#pdExpenses").textContent=money(cur.expensesTotal);$("#pdAvailable").textContent=money(cur.available);
+    $("#pdAvailable").closest(".stat-card").classList.toggle("negative",cur.available<0);
+    $("#pdExtra").textContent=`${cur.salesCount} venta(s) · vendido ${money(cur.soldTotal)} · pendiente de estas ventas ${money(cur.pendingPeriod)} · deudas totales abiertas ${money(cur.openDebtsTotal)}`;
+    $("#periodsTable").innerHTML=done.length?table(["Período","Desde","Hasta","Cobrado","Gastos","Entregado",""],[...done].reverse().map(p=>[`<span class="td-main">#${p.number}</span>`,fmtStamp(p.start),fmtStamp(p.end),money(p.collected),`<span class="amount text-debt">${money(p.expensesTotal)}</span>`,`<span class="amount">${money(p.available)}</span>`,`<div class="row-actions"><button class="action-btn primary" data-pdf-period="${p.number}">Descargar PDF</button></div>`])):empty("Todavía no has cerrado ningún período.");
+    $$("[data-pdf-period]").forEach(b=>b.onclick=()=>{const r=closedPeriods().find(x=>x.number===Number(b.dataset.pdfPeriod));if(r)downloadReport(r);});
   }
   async function saveExpense(e){
     e.preventDefault();
@@ -199,7 +253,7 @@
   async function saveStartMoney(e){
     e.preventDefault();const v=Number($("#startMoney").value);
     if(!Number.isFinite(v)||v<0){toast("Escribe un monto válido.");return;}
-    await putRecord({id:"settings-main",type:"settings",data:{id:"settings-main",initialMoney:v}});renderAll();toast("Dinero inicial guardado.");
+    await saveSettings({initialMoney:v});renderAll();toast("Dinero inicial guardado.");
   }
   async function deleteSale(saleId){
     const r=rec(saleId),s=r?.data;if(!s)return;
@@ -218,7 +272,7 @@
     renderAll();toast("Deuda cerrada. El saldo pendiente fue eliminado.");
   }
   function renderAll(){
-    renderDashboard();renderInventory();renderDebts();renderPaid();renderClients();renderReports();renderExpenses();updateClientSuggestions();
+    renderDashboard();renderInventory();renderDebts();renderPaid();renderClients();renderReports();renderExpenses();renderPeriods();updateClientSuggestions();
     $("#storageLabel").textContent="Guardado en este dispositivo";
     const s=state.supabase;$("#supabaseStatus").textContent=!s?"No configurado":state.session?`Conectado: ${state.session.user.email}`:"Configurado · inicia sesión";$("#supabaseStatus").classList.toggle("ok",!!state.session);
   }
@@ -273,7 +327,7 @@
     $("#paymentForm").onsubmit=savePayment;$("#closePayment").onclick=$("#cancelPayment").onclick=()=>$("#paymentModal").classList.add("hidden");
     $("#exportData").onclick=$("#exportQuick").onclick=exportJSON;$("#importData").onchange=e=>{if(e.target.files[0])importJSON(e.target.files[0]);e.target.value="";};
     $("#reportFrom").onchange=$("#reportTo").onchange=renderReports;
-    $("#expenseForm").onsubmit=saveExpense;$("#startMoneyForm").onsubmit=saveStartMoney;$("#expenseSearch").oninput=renderExpenses;$("#expenseDate").value=today();
+    $("#closePeriodBtn").onclick=closePeriod;$("#previewPeriodBtn").onclick=()=>downloadReport(buildReport());$("#expenseForm").onsubmit=saveExpense;$("#startMoneyForm").onsubmit=saveStartMoney;$("#expenseSearch").oninput=renderExpenses;$("#expenseDate").value=today();
     $("#signUp").onclick=()=>auth("signup");$("#signIn").onclick=()=>auth("signin");$("#syncNow").onclick=syncSupabase;
     $("#signOut").onclick=async()=>{if(state.supabase){await state.supabase.auth.signOut();state.session=null;renderAll();toast("Sesión cerrada.");}};
     document.addEventListener("click",e=>{if(e.target.id==="paymentModal")$("#paymentModal").classList.add("hidden");});
